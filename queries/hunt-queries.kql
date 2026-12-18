@@ -1,0 +1,43 @@
+// Billing Account Threat Hunt: KQL queries used in Microsoft Defender Advanced Hunting
+// Custom tables: BillingAcctPracticeLogon_CL, BillingAcctPracticeProcess_CL, BillingAcctPracticeFile_CL
+// Time range: Last 60 days
+
+// 1. External RDP logons (RemoteInteractive) for j.morris
+BillingAcctPracticeLogon_CL
+| where AccountName == "j.morris" and LogonType == "RemoteInteractive"
+| project Timestamp, DeviceName, ActionType, LogonType, RemoteIP
+| order by Timestamp asc
+
+// 2. Discovery and lateral movement commands (cmd.exe and powershell.exe, OneDrive cleanup noise removed)
+BillingAcctPracticeProcess_CL
+| where AccountName == "j.morris"
+| where ProcessCommandLine !contains "OneDrive"
+| where InitiatingProcessFileName in~ ("cmd.exe", "powershell.exe")
+| project Timestamp, DeviceName, FileName, ProcessCommandLine, InitiatingProcessFileName
+| order by Timestamp asc
+
+// 3. File activity by j.morris outside normal system and profile folders, baseline script removed
+BillingAcctPracticeFile_CL
+| where InitiatingProcessAccountName == "j.morris"
+| where InitiatingProcessFileName !~ "cscript.exe"
+| where FolderPath !contains "AppData" and FolderPath !contains "Windows" and FolderPath !contains "Links"
+| project Timestamp, ActionType, FolderPath, FileName, InitiatingProcessFileName
+| order by Timestamp asc
+
+// 4. Everything in the Billing share outside Pending (share actions can log under SYSTEM)
+BillingAcctPracticeFile_CL
+| where FolderPath contains "Billing" and FolderPath !contains "Pending"
+| project Timestamp, DeviceName, ActionType, FolderPath, FileName, InitiatingProcessAccountName, InitiatingProcessFileName
+| order by Timestamp asc
+
+// 5. Approved folder, Recent shortcuts, and invoice files
+BillingAcctPracticeFile_CL
+| where FolderPath contains "Recent" or FolderPath contains "Approved" or FileName contains "inv"
+| project Timestamp, DeviceName, ActionType, FolderPath, FileName, InitiatingProcessAccountName, InitiatingProcessFileName
+| order by Timestamp asc
+
+// 6. Key tampered and staged files: invoices, audit trail, disguised payroll, d.patel payroll review
+BillingAcctPracticeFile_CL
+| where FileName has_any ("INV-664215", "INV-773221", "review_audit_20260311", "payroll_exception_reference", "payroll_review_dpatel")
+| project Timestamp, DeviceName, ActionType, FolderPath, FileName
+| order by Timestamp asc
